@@ -18,6 +18,16 @@ services:
       retries: 5
       start_period: 10s
 
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: support-agent-qdrant
+    restart: always
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
   init-db:
     build: .
     container_name: support-agent-init-db
@@ -35,6 +45,7 @@ services:
     restart: on-failure
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-support_db}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       SUPPORT_AGENT_MODEL: ${SUPPORT_AGENT_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -51,3 +62,5 @@ services:
 volumes:
   postgres_data:
     name: support_agent_postgres_data
+  qdrant_data:
+    name: support_agent_qdrant_data

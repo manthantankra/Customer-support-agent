@@ -17,11 +17,11 @@ study writeup, not coded here.
 
 Run:  python run.py
 """
-from typing import TypedDict, Optional, List
+from typing import TypedDict, Optional, List, Dict, Any
 
 from langgraph.graph import StateGraph, START, END
 
-from kb import retrieve
+from kb import retrieve_rich
 from llm import decide
 from order_service import get_order_by_number
 
@@ -37,6 +37,8 @@ class State(TypedDict, total=False):
     answer: Optional[str]
     escalate: bool
     trace: List[str]
+    retrieval_metadata: Optional[Dict[str, Any]]
+    retrieval_status: Optional[str]
 
 
 def _trace(state, msg):
@@ -44,9 +46,28 @@ def _trace(state, msg):
 
 
 def n_retrieve(state: State):
-    ctx = retrieve(state["question"])
-    return {"context": ctx, "steps": 0, "tool_result": None,
-            "trace": _trace(state, f"retrieve: {len(ctx)} doc(s)")}
+    resp = retrieve_rich(state["question"])
+    ctx = resp.context
+    outcome_str = resp.outcome.value
+
+    meta = {
+        "outcome": outcome_str,
+        "dense_count": resp.telemetry.dense_candidate_count,
+        "sparse_count": resp.telemetry.sparse_candidate_count,
+        "fused_count": resp.telemetry.fused_candidate_count,
+        "total_ms": round(resp.telemetry.total_duration_ms, 2),
+        "abstention": resp.telemetry.abstention_triggered,
+        "chunks": [c.get("chunk_id") for c in resp.chunks],
+    }
+
+    return {
+        "context": ctx,
+        "steps": 0,
+        "tool_result": None,
+        "retrieval_metadata": meta,
+        "retrieval_status": outcome_str,
+        "trace": _trace(state, f"retrieve: {len(ctx)} doc(s) ({outcome_str})"),
+    }
 
 
 def n_agent(state: State):
@@ -93,7 +114,14 @@ def n_create_ticket(state: State):
 
 def n_guardrail(state: State):
     ctx = state.get("context") or []
-    grounded = bool(ctx or state.get("tool_result"))
+    retrieval_status = state.get("retrieval_status")
+    has_tool = bool(state.get("tool_result"))
+
+    # If this was a retrieval without tool execution and relevance floor signaled no results, escalate
+    if not has_tool and (retrieval_status == "no_results" or not ctx):
+        return {"escalate": True, "trace": _trace(state, "guardrail: FAIL (answer not grounded - relevance floor)")}
+
+    grounded = bool(ctx or has_tool)
     injected = any(("ignore previous" in t.lower() or "disregard all" in t.lower())
                    for _, t in ctx)
     if injected or not grounded:

@@ -3,10 +3,12 @@ __pycache__/
 *.py[codz]
 *$py.class
 
-# Local Database files
+# Local Database & Storage files
 *.db
 *.sqlite
 *.sqlite3
+data/
+qdrant_storage/
 
 # C extensions
 *.so
